@@ -1,0 +1,582 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  SafeAreaView,
+  TouchableOpacity,
+  FlatList,
+  Alert,
+  Dimensions,
+  Platform,
+} from 'react-native';
+import MapView, { Marker, Region, PROVIDER_DEFAULT } from 'react-native-maps';
+import * as Location from 'expo-location';
+import { useRouter } from 'expo-router';
+import { useAuth } from '../../contexts/AuthContext';
+import { translations } from '../../constants/i18n';
+import { userAPI, rideAPI } from '../../services/api';
+import { Colors, FontSize, Spacing, BorderRadius, Shadows } from '../../constants/theme';
+import Button from '../../components/Button';
+import RideRequestCard from '../../components/RideRequestCard';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const POLLING_INTERVAL = 5000; // 5 saniye
+
+interface LocationCoords {
+  latitude: number;
+  longitude: number;
+}
+
+export default function HomeScreen() {
+  const { user, language, refreshUser } = useAuth();
+  const router = useRouter();
+  const t = translations[language];
+  const mapRef = useRef<MapView>(null);
+
+  // State
+  const [location, setLocation] = useState<LocationCoords | null>(null);
+  const [destination, setDestination] = useState<LocationCoords | null>(null);
+  const [isOnline, setIsOnline] = useState(user?.is_driver_online || false);
+  const [pendingRides, setPendingRides] = useState<any[]>([]);
+  const [myRides, setMyRides] = useState<any[]>([]);
+  const [activeRide, setActiveRide] = useState<any>(null);
+  const [loadingAction, setLoadingAction] = useState(false);
+  const [showRides, setShowRides] = useState(false);
+
+  const isDriver = user?.role === 'driver';
+
+  // Konum izni ve takibi
+  useEffect(() => {
+    (async () => {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(t.error, 'Konum izni gereklidir');
+        return;
+      }
+
+      const loc = await Location.getCurrentPositionAsync({});
+      const coords = {
+        latitude: loc.coords.latitude,
+        longitude: loc.coords.longitude,
+      };
+      setLocation(coords);
+
+      // Backend'e konum gönder
+      try {
+        await userAPI.updateLocation(coords.latitude, coords.longitude);
+      } catch {}
+
+      // Konum takibi
+      Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.Balanced,
+          timeInterval: 10000,
+          distanceInterval: 50,
+        },
+        (newLoc) => {
+          const newCoords = {
+            latitude: newLoc.coords.latitude,
+            longitude: newLoc.coords.longitude,
+          };
+          setLocation(newCoords);
+          userAPI.updateLocation(newCoords.latitude, newCoords.longitude).catch(() => {});
+        }
+      );
+    })();
+  }, []);
+
+  // Polling — sürücü bekleyen talepleri, yolcu kendi taleplerini
+  useEffect(() => {
+    const poll = async () => {
+      try {
+        if (isDriver && isOnline) {
+          const rides = await rideAPI.getPendingRides();
+          setPendingRides(rides);
+        }
+        const my = await rideAPI.getMyRides();
+        setMyRides(my);
+
+        // Aktif süruş var mı?
+        const active = my.find(
+          (r: any) => r.status === 'pending' || r.status === 'accepted'
+        );
+        setActiveRide(active || null);
+      } catch {}
+    };
+
+    poll();
+    const interval = setInterval(poll, POLLING_INTERVAL);
+    return () => clearInterval(interval);
+  }, [isDriver, isOnline]);
+
+  // Harita tıklama — hedef belirle (sadece yolcu)
+  const handleMapPress = (e: any) => {
+    if (isDriver) return;
+    if (activeRide) return;
+    const coord = e.nativeEvent.coordinate;
+    setDestination({
+      latitude: coord.latitude,
+      longitude: coord.longitude,
+    });
+  };
+
+  // Online/Offline değiştir (sürücü)
+  const handleToggleOnline = async () => {
+    setLoadingAction(true);
+    try {
+      await userAPI.toggleOnline(!isOnline);
+      setIsOnline(!isOnline);
+      await refreshUser();
+    } catch (err: any) {
+      Alert.alert(t.error, err.message);
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  // Sürüş talebi gönder (yolcu)
+  const handleRequestRide = async () => {
+    if (!location || !destination) return;
+    setLoadingAction(true);
+    try {
+      const ride = await rideAPI.createRide(
+        location.latitude,
+        location.longitude,
+        destination.latitude,
+        destination.longitude
+      );
+      setActiveRide(ride);
+      setDestination(null);
+    } catch (err: any) {
+      Alert.alert(t.error, err.message);
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  // Sürüş kabul et (sürücü)
+  const handleAcceptRide = async (rideId: number) => {
+    setLoadingAction(true);
+    try {
+      await rideAPI.acceptRide(rideId);
+      setPendingRides((prev) => prev.filter((r) => r.id !== rideId));
+    } catch (err: any) {
+      Alert.alert(t.error, err.message);
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  // Sürüş reddet (sürücü)
+  const handleRejectRide = async (rideId: number) => {
+    setLoadingAction(true);
+    try {
+      await rideAPI.rejectRide(rideId);
+      setPendingRides((prev) => prev.filter((r) => r.id !== rideId));
+    } catch (err: any) {
+      Alert.alert(t.error, err.message);
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  // Sürüş iptal et (yolcu)
+  const handleCancelRide = async (rideId: number) => {
+    setLoadingAction(true);
+    try {
+      await rideAPI.cancelRide(rideId);
+      setActiveRide(null);
+    } catch (err: any) {
+      Alert.alert(t.error, err.message);
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  // Sürüş tamamla (sürücü)
+  const handleCompleteRide = async (rideId: number) => {
+    setLoadingAction(true);
+    try {
+      await rideAPI.completeRide(rideId);
+    } catch (err: any) {
+      Alert.alert(t.error, err.message);
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  const defaultRegion: Region = {
+    latitude: location?.latitude || 39.9334,
+    longitude: location?.longitude || 32.8597,
+    latitudeDelta: 0.01,
+    longitudeDelta: 0.01,
+  };
+
+  return (
+    <View style={styles.container}>
+      {/* Harita */}
+      <MapView
+        ref={mapRef}
+        style={styles.map}
+        initialRegion={defaultRegion}
+        region={location ? { ...defaultRegion, latitude: location.latitude, longitude: location.longitude } : defaultRegion}
+        showsUserLocation
+        showsMyLocationButton={false}
+        onPress={handleMapPress}
+      >
+        {/* Hedef marker */}
+        {destination && (
+          <Marker
+            coordinate={destination}
+            title={t.destination}
+            pinColor={Colors.danger}
+          />
+        )}
+
+        {/* Aktif sürüş pickup marker */}
+        {activeRide && (
+          <>
+            <Marker
+              coordinate={{
+                latitude: activeRide.pickup_lat,
+                longitude: activeRide.pickup_lng,
+              }}
+              title={t.pickup}
+              pinColor={Colors.success}
+            />
+            <Marker
+              coordinate={{
+                latitude: activeRide.dropoff_lat,
+                longitude: activeRide.dropoff_lng,
+              }}
+              title={t.dropoff}
+              pinColor={Colors.danger}
+            />
+          </>
+        )}
+      </MapView>
+
+      {/* Üst bar */}
+      <SafeAreaView style={styles.topBar}>
+        <View style={styles.topBarContent}>
+          <View style={styles.topBarLeft}>
+            <View style={styles.roleBadge}>
+              <Text style={styles.roleBadgeText}>
+                {isDriver ? '🚗' : '🧑‍💼'} {isDriver ? t.driver : t.rider}
+              </Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            style={styles.profileButton}
+            onPress={() => router.push('/(app)/profile')}
+          >
+            <Text style={styles.profileButtonText}>
+              {user?.name?.[0]?.toUpperCase() || '?'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+
+      {/* Alt Panel */}
+      <View style={styles.bottomPanel}>
+        {/* Sürücü — Online/Offline toggle */}
+        {isDriver && (
+          <View style={styles.driverPanel}>
+            <Button
+              title={isOnline ? t.goOffline : t.goOnline}
+              variant={isOnline ? 'danger' : 'primary'}
+              size="lg"
+              onPress={handleToggleOnline}
+              loading={loadingAction}
+              style={styles.fullButton}
+            />
+
+            {/* Online ise — durum göstergesi */}
+            {isOnline && (
+              <View style={styles.onlineIndicator}>
+                <View style={styles.pulsingDot} />
+                <Text style={styles.onlineText}>{t.online}</Text>
+                <Text style={styles.requestCount}>
+                  {pendingRides.length} {t.pendingRequests.toLowerCase()}
+                </Text>
+              </View>
+            )}
+
+            {/* Bekleyen talepler */}
+            {isOnline && pendingRides.length > 0 && (
+              <FlatList
+                data={pendingRides}
+                keyExtractor={(item) => item.id.toString()}
+                renderItem={({ item }) => (
+                  <RideRequestCard
+                    ride={item}
+                    language={language}
+                    isDriver
+                    onAccept={handleAcceptRide}
+                    onReject={handleRejectRide}
+                    onComplete={handleCompleteRide}
+                  />
+                )}
+                style={styles.rideList}
+                showsVerticalScrollIndicator={false}
+              />
+            )}
+
+            {isOnline && pendingRides.length === 0 && (
+              <View style={styles.noRequests}>
+                <Text style={styles.noRequestsEmoji}>🕐</Text>
+                <Text style={styles.noRequestsText}>{t.noRequests}</Text>
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* Yolcu — Hedef seçimi ve talep */}
+        {!isDriver && (
+          <View style={styles.riderPanel}>
+            {!activeRide && !destination && (
+              <View style={styles.hintContainer}>
+                <Text style={styles.hintEmoji}>📍</Text>
+                <Text style={styles.hintText}>{t.tapToSetDestination}</Text>
+              </View>
+            )}
+
+            {!activeRide && destination && (
+              <View>
+                <View style={styles.destinationInfo}>
+                  <View style={[styles.dot, { backgroundColor: Colors.danger }]} />
+                  <View>
+                    <Text style={styles.destinationLabel}>{t.destination}</Text>
+                    <Text style={styles.destinationCoord}>
+                      {destination.latitude.toFixed(4)}, {destination.longitude.toFixed(4)}
+                    </Text>
+                  </View>
+                </View>
+                <Button
+                  title={t.requestRide}
+                  variant="primary"
+                  size="lg"
+                  onPress={handleRequestRide}
+                  loading={loadingAction}
+                  style={styles.fullButton}
+                />
+              </View>
+            )}
+
+            {activeRide && (
+              <RideRequestCard
+                ride={activeRide}
+                language={language}
+                isDriver={false}
+                onCancel={handleCancelRide}
+              />
+            )}
+          </View>
+        )}
+
+        {/* Geçmiş sürüşleri göster butonu */}
+        <TouchableOpacity
+          style={styles.historyToggle}
+          onPress={() => setShowRides(!showRides)}
+        >
+          <Text style={styles.historyToggleText}>
+            {showRides ? '▼' : '▲'} {t.myRides} ({myRides.length})
+          </Text>
+        </TouchableOpacity>
+
+        {showRides && myRides.length > 0 && (
+          <FlatList
+            data={myRides.filter((r) => r.status !== 'pending' || !isDriver)}
+            keyExtractor={(item) => item.id.toString()}
+            renderItem={({ item }) => (
+              <RideRequestCard
+                ride={item}
+                language={language}
+                isDriver={isDriver}
+                onComplete={handleCompleteRide}
+              />
+            )}
+            style={styles.historyList}
+            showsVerticalScrollIndicator={false}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  map: {
+    flex: 1,
+  },
+
+  // Üst bar
+  topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  topBarContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingTop: Platform.OS === 'android' ? 40 : Spacing.sm,
+    paddingBottom: Spacing.sm,
+  },
+  topBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  roleBadge: {
+    backgroundColor: Colors.white,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.full,
+    ...Shadows.md,
+  },
+  roleBadgeText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: Colors.black,
+  },
+  profileButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.md,
+  },
+  profileButtonText: {
+    fontSize: FontSize.lg,
+    fontWeight: '800',
+    color: Colors.black,
+  },
+
+  // Alt panel
+  bottomPanel: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: Colors.white,
+    borderTopLeftRadius: BorderRadius.xl,
+    borderTopRightRadius: BorderRadius.xl,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.lg,
+    paddingBottom: Platform.OS === 'ios' ? Spacing.xl : Spacing.lg,
+    maxHeight: '60%',
+    ...Shadows.lg,
+  },
+
+  // Sürücü paneli
+  driverPanel: {
+    marginBottom: Spacing.md,
+  },
+  fullButton: {
+    width: '100%',
+  },
+  onlineIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  pulsingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.success,
+  },
+  onlineText: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: Colors.success,
+  },
+  requestCount: {
+    fontSize: FontSize.sm,
+    color: Colors.gray,
+    marginLeft: 'auto',
+  },
+  rideList: {
+    maxHeight: 200,
+  },
+  noRequests: {
+    alignItems: 'center',
+    paddingVertical: Spacing.lg,
+  },
+  noRequestsEmoji: {
+    fontSize: 32,
+    marginBottom: Spacing.sm,
+  },
+  noRequestsText: {
+    fontSize: FontSize.sm,
+    color: Colors.gray,
+  },
+
+  // Yolcu paneli
+  riderPanel: {
+    marginBottom: Spacing.md,
+  },
+  hintContainer: {
+    alignItems: 'center',
+    paddingVertical: Spacing.md,
+  },
+  hintEmoji: {
+    fontSize: 28,
+    marginBottom: Spacing.sm,
+  },
+  hintText: {
+    fontSize: FontSize.md,
+    color: Colors.gray,
+    textAlign: 'center',
+  },
+  destinationInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+    padding: Spacing.md,
+    backgroundColor: Colors.lightGray,
+    borderRadius: BorderRadius.md,
+  },
+  dot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  destinationLabel: {
+    fontSize: FontSize.xs,
+    color: Colors.gray,
+  },
+  destinationCoord: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: Colors.black,
+  },
+
+  // Geçmiş
+  historyToggle: {
+    alignItems: 'center',
+    paddingVertical: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Colors.lightGray,
+  },
+  historyToggleText: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: Colors.gray,
+  },
+  historyList: {
+    maxHeight: 150,
+  },
+});
