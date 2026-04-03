@@ -46,45 +46,28 @@ export default function HomeScreen() {
 
   const isDriver = user?.role === 'driver';
 
-  // Konum izni ve takibi
+  // Konum izni ve takibi (Expo için Sabit Konumlar)
   useEffect(() => {
     (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert(t.error, 'Konum izni gereklidir');
-        return;
-      }
-
-      const loc = await Location.getCurrentPositionAsync({});
-      const coords = {
-        latitude: loc.coords.latitude,
-        longitude: loc.coords.longitude,
-      };
-      setLocation(coords);
-
-      // Backend'e konum gönder
       try {
-        await userAPI.updateLocation(coords.latitude, coords.longitude);
-      } catch {}
+        // Driver ve User üst üste binmesin diye farklı konumlar verelim
+        const coords = isDriver ? {
+          latitude: 39.9015,
+          longitude: 32.8605,
+        } : {
+          latitude: 39.9045,
+          longitude: 32.8595,
+        };
+        
+        setLocation(coords);
 
-      // Konum takibi
-      Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.Balanced,
-          timeInterval: 10000,
-          distanceInterval: 50,
-        },
-        (newLoc) => {
-          const newCoords = {
-            latitude: newLoc.coords.latitude,
-            longitude: newLoc.coords.longitude,
-          };
-          setLocation(newCoords);
-          userAPI.updateLocation(newCoords.latitude, newCoords.longitude).catch(() => {});
-        }
-      );
+        // Backend'e konum gönder
+        await userAPI.updateLocation(coords.latitude, coords.longitude);
+      } catch (err) {
+        console.warn('Konum güncellenemedi', err);
+      }
     })();
-  }, []);
+  }, [isDriver]);
 
   // Polling — sürücü bekleyen talepleri, yolcu kendi taleplerini
   useEffect(() => {
@@ -207,8 +190,8 @@ export default function HomeScreen() {
   };
 
   const defaultRegion: Region = {
-    latitude: location?.latitude || 39.9334,
-    longitude: location?.longitude || 32.8597,
+    latitude: location?.latitude || 39.9045,
+    longitude: location?.longitude || 32.8595,
     latitudeDelta: 0.01,
     longitudeDelta: 0.01,
   };
