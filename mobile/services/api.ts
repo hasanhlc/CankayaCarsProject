@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // Android emülatörde: http://10.0.2.2:8000
 // iOS simülatörde: http://localhost:8000
 // Gerçek cihazda: http://<bilgisayarınızın-ip-adresi>:8000
-const BASE_URL = 'http://10.0.2.2:8000';
+const BASE_URL = 'http://localhost:8000';
 
 const TOKEN_KEY = 'auth_token';
 
