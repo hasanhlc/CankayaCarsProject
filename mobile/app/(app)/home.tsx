@@ -10,7 +10,7 @@ import {
   Dimensions,
   Platform,
 } from 'react-native';
-import MapView, { Marker, Region, PROVIDER_DEFAULT } from 'react-native-maps';
+import MapView, { Marker, Region, PROVIDER_DEFAULT, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
@@ -118,6 +118,12 @@ export default function HomeScreen() {
     }
   };
 
+  // Çankaya Üniversitesi koordinatları
+  const CANKAYA_UNIVERSITY = {
+    latitude: 39.8196102719218,
+    longitude: 32.56482027065352,
+  };
+
   // Sürüş talebi gönder (yolcu)
   const handleRequestRide = async () => {
     if (!location || !destination) return;
@@ -131,6 +137,33 @@ export default function HomeScreen() {
       );
       setActiveRide(ride);
       setDestination(null);
+    } catch (err: any) {
+      Alert.alert(t.error, err.message);
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  // Çankaya Üniversitesi'ne direkt git (yolcu)
+  const handleGoToCankaya = async () => {
+    if (!location) return;
+    setLoadingAction(true);
+    try {
+      const ride = await rideAPI.createRide(
+        location.latitude,
+        location.longitude,
+        CANKAYA_UNIVERSITY.latitude,
+        CANKAYA_UNIVERSITY.longitude
+      );
+      setActiveRide(ride);
+      setDestination(null);
+      // Haritayı Çankaya Üniversitesi'ne odakla
+      mapRef.current?.animateToRegion({
+        latitude: CANKAYA_UNIVERSITY.latitude,
+        longitude: CANKAYA_UNIVERSITY.longitude,
+        latitudeDelta: 0.01,
+        longitudeDelta: 0.01,
+      }, 800);
     } catch (err: any) {
       Alert.alert(t.error, err.message);
     } finally {
@@ -189,6 +222,25 @@ export default function HomeScreen() {
     }
   };
 
+  // Haritayı verilen koordinata odakla (sürücü navigasyonu)
+  const handleNavigatePickup = (lat: number, lng: number) => {
+    mapRef.current?.animateToRegion({
+      latitude: lat,
+      longitude: lng,
+      latitudeDelta: 0.005,
+      longitudeDelta: 0.005,
+    }, 600);
+  };
+
+  const handleNavigateDropoff = (lat: number, lng: number) => {
+    mapRef.current?.animateToRegion({
+      latitude: lat,
+      longitude: lng,
+      latitudeDelta: 0.005,
+      longitudeDelta: 0.005,
+    }, 600);
+  };
+
   const defaultRegion: Region = {
     latitude: location?.latitude || 39.9045,
     longitude: location?.longitude || 32.8595,
@@ -217,7 +269,7 @@ export default function HomeScreen() {
           />
         )}
 
-        {/* Aktif sürüş pickup marker */}
+        {/* Aktif sürüş pickup/dropoff marker ve rota çizgisi */}
         {activeRide && (
           <>
             <Marker
@@ -235,6 +287,16 @@ export default function HomeScreen() {
               }}
               title={t.dropoff}
               pinColor={Colors.danger}
+            />
+            {/* Pickup → Dropoff rota çizgisi */}
+            <Polyline
+              coordinates={[
+                { latitude: activeRide.pickup_lat, longitude: activeRide.pickup_lng },
+                { latitude: activeRide.dropoff_lat, longitude: activeRide.dropoff_lng },
+              ]}
+              strokeColor={Colors.primary}
+              strokeWidth={4}
+              lineDashPattern={[8, 4]}
             />
           </>
         )}
@@ -299,6 +361,8 @@ export default function HomeScreen() {
                     onAccept={handleAcceptRide}
                     onReject={handleRejectRide}
                     onComplete={handleCompleteRide}
+                    onNavigatePickup={handleNavigatePickup}
+                    onNavigateDropoff={handleNavigateDropoff}
                   />
                 )}
                 style={styles.rideList}
@@ -322,6 +386,22 @@ export default function HomeScreen() {
               <View style={styles.hintContainer}>
                 <Text style={styles.hintEmoji}>📍</Text>
                 <Text style={styles.hintText}>{t.tapToSetDestination}</Text>
+                {/* Çankaya Üniversitesi Hızlı Buton */}
+                <TouchableOpacity
+                  style={styles.cankayaButton}
+                  onPress={handleGoToCankaya}
+                  disabled={loadingAction}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.cankayaButtonContent}>
+                    <Text style={styles.cankayaButtonIcon}>🎓</Text>
+                    <View style={styles.cankayaButtonTextContainer}>
+                      <Text style={styles.cankayaButtonTitle}>Çankaya'ya Gitmek İstiyorum</Text>
+                      <Text style={styles.cankayaButtonSubtitle}>Çankaya Üniversitesi • Otomatik Hedef</Text>
+                    </View>
+                    <Text style={styles.cankayaButtonArrow}>→</Text>
+                  </View>
+                </TouchableOpacity>
               </View>
             )}
 
@@ -522,6 +602,43 @@ const styles = StyleSheet.create({
     fontSize: FontSize.md,
     color: Colors.gray,
     textAlign: 'center',
+    marginBottom: Spacing.md,
+  },
+  // Çankaya Üniversitesi hızlı buton
+  cankayaButton: {
+    width: '100%',
+    backgroundColor: Colors.primary,
+    borderRadius: BorderRadius.lg,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    marginTop: Spacing.sm,
+    ...Shadows.md,
+  },
+  cankayaButtonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  cankayaButtonIcon: {
+    fontSize: 28,
+  },
+  cankayaButtonTextContainer: {
+    flex: 1,
+  },
+  cankayaButtonTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '700',
+    color: Colors.black,
+  },
+  cankayaButtonSubtitle: {
+    fontSize: FontSize.xs,
+    color: Colors.darkGray,
+    marginTop: 2,
+  },
+  cankayaButtonArrow: {
+    fontSize: FontSize.lg,
+    fontWeight: '700',
+    color: Colors.black,
   },
   destinationInfo: {
     flexDirection: 'row',

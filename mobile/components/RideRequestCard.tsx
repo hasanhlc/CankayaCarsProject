@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Linking, Platform } from 'react-native';
 import { Colors, BorderRadius, FontSize, Spacing, Shadows } from '../constants/theme';
 import { translations, Language } from '../constants/i18n';
 import Button from './Button';
@@ -21,6 +21,8 @@ interface RideRequestCardProps {
   onReject?: (id: number) => void;
   onCancel?: (id: number) => void;
   onComplete?: (id: number) => void;
+  onNavigatePickup?: (lat: number, lng: number) => void;
+  onNavigateDropoff?: (lat: number, lng: number) => void;
 }
 
 export default function RideRequestCard({
@@ -31,8 +33,25 @@ export default function RideRequestCard({
   onReject,
   onCancel,
   onComplete,
+  onNavigatePickup,
+  onNavigateDropoff,
 }: RideRequestCardProps) {
   const t = translations[language];
+
+  // Telefon harita uygulamasını aç (iOS → Apple Maps, Android → Google Maps)
+  const openMapsNavigation = (lat: number, lng: number, label: string) => {
+    const url = Platform.OS === 'ios'
+      ? `maps://?daddr=${lat},${lng}&dirflg=d`
+      : `google.navigation:q=${lat},${lng}`;
+    Linking.canOpenURL(url).then((supported) => {
+      if (supported) {
+        Linking.openURL(url);
+      } else {
+        // Fallback: tarayıcıda Google Maps aç
+        Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`);
+      }
+    });
+  };
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -137,13 +156,37 @@ export default function RideRequestCard({
       )}
 
       {ride.status === 'accepted' && isDriver && (
-        <View style={styles.actions}>
+        <View style={styles.driverAcceptedActions}>
+          {/* Navigasyon butonları */}
+          <View style={styles.navButtons}>
+            <Button
+              title={t.navigateToPickup}
+              variant="outline"
+              size="sm"
+              onPress={() => {
+                openMapsNavigation(ride.pickup_lat, ride.pickup_lng, 'Yolcu');
+                onNavigatePickup?.(ride.pickup_lat, ride.pickup_lng);
+              }}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title={t.navigateToDropoff}
+              variant="primary"
+              size="sm"
+              onPress={() => {
+                openMapsNavigation(ride.dropoff_lat, ride.dropoff_lng, 'Hedef');
+                onNavigateDropoff?.(ride.dropoff_lat, ride.dropoff_lng);
+              }}
+              style={{ flex: 1 }}
+            />
+          </View>
+          {/* Tamamla butonu */}
           <Button
             title={t.complete}
             variant="success"
             size="sm"
             onPress={() => onComplete?.(ride.id)}
-            style={{ flex: 1 }}
+            style={{ width: '100%' }}
           />
         </View>
       )}
@@ -254,6 +297,13 @@ const styles = StyleSheet.create({
     color: Colors.darkGray,
   },
   actions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  driverAcceptedActions: {
+    gap: Spacing.sm,
+  },
+  navButtons: {
     flexDirection: 'row',
     gap: Spacing.sm,
   },

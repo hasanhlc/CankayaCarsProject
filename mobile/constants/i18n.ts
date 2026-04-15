@@ -47,6 +47,8 @@ export const translations: Record<Language, Record<string, string>> = {
     yourLocation: 'Konumunuz',
     destination: 'Hedef',
     tapToSetDestination: 'Hedefinizi belirlemek için haritaya dokunun',
+    goToCankaya: '🎓 Çankaya Üniversitesi\'ne Git',
+    goToCankayaSubtitle: 'Otomatik hedef belirlendi',
     searching: 'Sürücü aranıyor...',
     rideAccepted: 'Sürüşünüz kabul edildi!',
     rideCancelled: 'Sürüş iptal edildi',
@@ -65,6 +67,8 @@ export const translations: Record<Language, Record<string, string>> = {
     rideFrom: 'Yolcu',
     pickup: 'Alış Noktası',
     dropoff: 'Bırakış Noktası',
+    navigateToPickup: '📍 Yolcuya Git',
+    navigateToDropoff: '🏁 Hedefe Git',
 
     // Profil
     profile: 'Profil',
@@ -133,6 +137,8 @@ export const translations: Record<Language, Record<string, string>> = {
     yourLocation: 'Your Location',
     destination: 'Destination',
     tapToSetDestination: 'Tap on the map to set your destination',
+    goToCankaya: '🎓 Go to Cankaya University',
+    goToCankayaSubtitle: 'Destination set automatically',
     searching: 'Searching for a driver...',
     rideAccepted: 'Your ride has been accepted!',
     rideCancelled: 'Ride cancelled',
@@ -151,6 +157,8 @@ export const translations: Record<Language, Record<string, string>> = {
     rideFrom: 'Passenger',
     pickup: 'Pickup',
     dropoff: 'Dropoff',
+    navigateToPickup: '📍 Navigate to Passenger',
+    navigateToDropoff: '🏁 Navigate to Destination',
 
     // Profile
     profile: 'Profile',
