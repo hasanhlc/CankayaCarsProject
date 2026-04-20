@@ -15,6 +15,8 @@ class RoleEnum(str, enum.Enum):
 class RideStatusEnum(str, enum.Enum):
     pending = "pending"
     accepted = "accepted"
+    picked_up = "picked_up"      # Sürücü yolcuyu aldı
+    in_progress = "in_progress"  # Yolculuk başladı (ikisi de onayladı)
     rejected = "rejected"
     completed = "completed"
     cancelled = "cancelled"

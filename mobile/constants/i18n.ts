@@ -69,6 +69,10 @@ export const translations: Record<Language, Record<string, string>> = {
     dropoff: 'Bırakış Noktası',
     navigateToPickup: '📍 Yolcuya Git',
     navigateToDropoff: '🏁 Hedefe Git',
+    pickupPassenger: '👋 Yolcuyu Aldım',
+    pickupPassengerConfirm: 'Yolcuyu aldınızı onaylamak istiyor musunuz?',
+    passengerPickedUpDriver: '✅ Yolcu alındı! Şimdi hedefe gidin.',
+    passengerPickedUpRider: '🎉 Sürücünüz sizi aldı! Hedefe gidiyorsunuz.',
 
     // Profil
     profile: 'Profil',
@@ -86,7 +90,10 @@ export const translations: Record<Language, Record<string, string>> = {
 
     // Durum
     statusPending: 'Bekliyor',
-    statusAccepted: 'Kabul Edildi',
+    statusAccepted: 'Yolcu Alma Durumu',
+    statusPickedUp: 'Sürücü Geldi • Onay Bekleniyor',
+    statusInProgress: 'Yolculuk Başladı',
+    confirmPickup: 'Yolculuğu Başlat Onayla',
     statusRejected: 'Reddedildi',
     statusCompleted: 'Tamamlandı',
     statusCancelled: 'İptal Edildi',
@@ -159,6 +166,10 @@ export const translations: Record<Language, Record<string, string>> = {
     dropoff: 'Dropoff',
     navigateToPickup: '📍 Navigate to Passenger',
     navigateToDropoff: '🏁 Navigate to Destination',
+    pickupPassenger: '👋 Passenger On Board',
+    pickupPassengerConfirm: 'Confirm you have picked up the passenger?',
+    passengerPickedUpDriver: '✅ Passenger on board! Head to the destination.',
+    passengerPickedUpRider: '🎉 Your driver picked you up! On the way to destination.',
 
     // Profile
     profile: 'Profile',
@@ -176,7 +187,10 @@ export const translations: Record<Language, Record<string, string>> = {
 
     // Status
     statusPending: 'Pending',
-    statusAccepted: 'Accepted',
+    statusAccepted: 'Passenger Pickup',
+    statusPickedUp: 'Driver Arrived • Waiting Confirm',
+    statusInProgress: 'In Progress',
+    confirmPickup: 'Start Journey',
     statusRejected: 'Rejected',
     statusCompleted: 'Completed',
     statusCancelled: 'Cancelled',

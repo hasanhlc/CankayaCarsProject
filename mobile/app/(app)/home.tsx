@@ -14,14 +14,13 @@ import MapView, { Marker, Region, PROVIDER_DEFAULT, Polyline } from 'react-nativ
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { useWS } from '../../contexts/WSContext';
 import { translations } from '../../constants/i18n';
-import { userAPI, rideAPI } from '../../services/api';
 import { Colors, FontSize, Spacing, BorderRadius, Shadows } from '../../constants/theme';
 import Button from '../../components/Button';
 import RideRequestCard from '../../components/RideRequestCard';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const POLLING_INTERVAL = 5000; // 5 saniye
 
 interface LocationCoords {
   latitude: number;
@@ -30,6 +29,20 @@ interface LocationCoords {
 
 export default function HomeScreen() {
   const { user, language, refreshUser } = useAuth();
+  const {
+    pendingRides,
+    myRides,
+    activeRide,
+    sendLocationUpdate,
+    sendToggleOnline,
+    sendRideRequest,
+    sendAcceptRide,
+    sendRejectRide,
+    sendCancelRide,
+    sendCompleteRide,
+    sendPickupPassenger,
+    sendConfirmPickup,
+  } = useWS();
   const router = useRouter();
   const t = translations[language];
   const mapRef = useRef<MapView>(null);
@@ -38,15 +51,12 @@ export default function HomeScreen() {
   const [location, setLocation] = useState<LocationCoords | null>(null);
   const [destination, setDestination] = useState<LocationCoords | null>(null);
   const [isOnline, setIsOnline] = useState(user?.is_driver_online || false);
-  const [pendingRides, setPendingRides] = useState<any[]>([]);
-  const [myRides, setMyRides] = useState<any[]>([]);
-  const [activeRide, setActiveRide] = useState<any>(null);
   const [loadingAction, setLoadingAction] = useState(false);
   const [showRides, setShowRides] = useState(false);
 
   const isDriver = user?.role === 'driver';
 
-  // Konum izni ve takibi (Expo için Sabit Konumlar)
+  // Konum izni ve takibi
   useEffect(() => {
     (async () => {
       try {
@@ -61,37 +71,14 @@ export default function HomeScreen() {
         
         setLocation(coords);
 
-        // Backend'e konum gönder
-        await userAPI.updateLocation(coords.latitude, coords.longitude);
+        // WS üzerinden konum gönder
+        sendLocationUpdate(coords.latitude, coords.longitude);
       } catch (err) {
         console.warn('Konum güncellenemedi', err);
       }
     })();
-  }, [isDriver]);
+  }, [isDriver, sendLocationUpdate]);
 
-  // Polling — sürücü bekleyen talepleri, yolcu kendi taleplerini
-  useEffect(() => {
-    const poll = async () => {
-      try {
-        if (isDriver && isOnline) {
-          const rides = await rideAPI.getPendingRides();
-          setPendingRides(rides);
-        }
-        const my = await rideAPI.getMyRides();
-        setMyRides(my);
-
-        // Aktif süruş var mı?
-        const active = my.find(
-          (r: any) => r.status === 'pending' || r.status === 'accepted'
-        );
-        setActiveRide(active || null);
-      } catch {}
-    };
-
-    poll();
-    const interval = setInterval(poll, POLLING_INTERVAL);
-    return () => clearInterval(interval);
-  }, [isDriver, isOnline]);
 
   // Harita tıklama — hedef belirle (sadece yolcu)
   const handleMapPress = (e: any) => {
@@ -106,10 +93,11 @@ export default function HomeScreen() {
 
   // Online/Offline değiştir (sürücü)
   const handleToggleOnline = async () => {
+    const newState = !isOnline;
     setLoadingAction(true);
     try {
-      await userAPI.toggleOnline(!isOnline);
-      setIsOnline(!isOnline);
+      sendToggleOnline(newState);
+      setIsOnline(newState);
       await refreshUser();
     } catch (err: any) {
       Alert.alert(t.error, err.message);
@@ -129,13 +117,12 @@ export default function HomeScreen() {
     if (!location || !destination) return;
     setLoadingAction(true);
     try {
-      const ride = await rideAPI.createRide(
+      sendRideRequest(
         location.latitude,
         location.longitude,
         destination.latitude,
         destination.longitude
       );
-      setActiveRide(ride);
       setDestination(null);
     } catch (err: any) {
       Alert.alert(t.error, err.message);
@@ -149,13 +136,12 @@ export default function HomeScreen() {
     if (!location) return;
     setLoadingAction(true);
     try {
-      const ride = await rideAPI.createRide(
+      sendRideRequest(
         location.latitude,
         location.longitude,
         CANKAYA_UNIVERSITY.latitude,
         CANKAYA_UNIVERSITY.longitude
       );
-      setActiveRide(ride);
       setDestination(null);
       // Haritayı Çankaya Üniversitesi'ne odakla
       mapRef.current?.animateToRegion({
@@ -175,8 +161,7 @@ export default function HomeScreen() {
   const handleAcceptRide = async (rideId: number) => {
     setLoadingAction(true);
     try {
-      await rideAPI.acceptRide(rideId);
-      setPendingRides((prev) => prev.filter((r) => r.id !== rideId));
+      sendAcceptRide(rideId);
     } catch (err: any) {
       Alert.alert(t.error, err.message);
     } finally {
@@ -188,8 +173,7 @@ export default function HomeScreen() {
   const handleRejectRide = async (rideId: number) => {
     setLoadingAction(true);
     try {
-      await rideAPI.rejectRide(rideId);
-      setPendingRides((prev) => prev.filter((r) => r.id !== rideId));
+      sendRejectRide(rideId);
     } catch (err: any) {
       Alert.alert(t.error, err.message);
     } finally {
@@ -201,8 +185,31 @@ export default function HomeScreen() {
   const handleCancelRide = async (rideId: number) => {
     setLoadingAction(true);
     try {
-      await rideAPI.cancelRide(rideId);
-      setActiveRide(null);
+      sendCancelRide(rideId);
+    } catch (err: any) {
+      Alert.alert(t.error, err.message);
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  // Yolcuyu aldım (sürücü)
+  const handlePickupPassenger = async (rideId: number) => {
+    setLoadingAction(true);
+    try {
+      sendPickupPassenger(rideId);
+    } catch (err: any) {
+      Alert.alert(t.error, err.message);
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  // Yolculuk başlangıcını onayla (yolcu)
+  const handleConfirmPickup = async (rideId: number) => {
+    setLoadingAction(true);
+    try {
+      sendConfirmPickup(rideId);
     } catch (err: any) {
       Alert.alert(t.error, err.message);
     } finally {
@@ -214,7 +221,7 @@ export default function HomeScreen() {
   const handleCompleteRide = async (rideId: number) => {
     setLoadingAction(true);
     try {
-      await rideAPI.completeRide(rideId);
+      sendCompleteRide(rideId);
     } catch (err: any) {
       Alert.alert(t.error, err.message);
     } finally {
@@ -325,144 +332,165 @@ export default function HomeScreen() {
 
       {/* Alt Panel */}
       <View style={styles.bottomPanel}>
-        {/* Sürücü — Online/Offline toggle */}
-        {isDriver && (
-          <View style={styles.driverPanel}>
-            <Button
-              title={isOnline ? t.goOffline : t.goOnline}
-              variant={isOnline ? 'danger' : 'primary'}
-              size="lg"
-              onPress={handleToggleOnline}
-              loading={loadingAction}
-              style={styles.fullButton}
-            />
-
-            {/* Online ise — durum göstergesi */}
-            {isOnline && (
-              <View style={styles.onlineIndicator}>
-                <View style={styles.pulsingDot} />
-                <Text style={styles.onlineText}>{t.online}</Text>
-                <Text style={styles.requestCount}>
-                  {pendingRides.length} {t.pendingRequests.toLowerCase()}
+        {activeRide ? (
+          <View style={styles.activeRidePanel}>
+            {activeRide.status === 'picked_up' && (
+              <View style={styles.pickedUpBanner}>
+                <Text style={styles.pickedUpBannerEmoji}>🎉</Text>
+                <Text style={styles.pickedUpBannerText}>
+                  {isDriver ? t.passengerPickedUpDriver : t.passengerPickedUpRider}
                 </Text>
               </View>
             )}
 
-            {/* Bekleyen talepler */}
-            {isOnline && pendingRides.length > 0 && (
+            <RideRequestCard
+              ride={activeRide}
+              language={language}
+              isDriver={isDriver}
+              onCancel={handleCancelRide}
+              onAccept={handleAcceptRide}
+              onReject={handleRejectRide}
+              onComplete={handleCompleteRide}
+              onPickup={handlePickupPassenger}
+              onConfirmPickup={handleConfirmPickup}
+              onNavigatePickup={handleNavigatePickup}
+              onNavigateDropoff={handleNavigateDropoff}
+            />
+          </View>
+        ) : (
+          <>
+            {/* Sürücü — Online/Offline toggle */}
+            {isDriver ? (
+              <View style={styles.driverPanel}>
+                <Button
+                  title={isOnline ? t.goOffline : t.goOnline}
+                  variant={isOnline ? 'danger' : 'primary'}
+                  size="lg"
+                  onPress={handleToggleOnline}
+                  loading={loadingAction}
+                  style={styles.fullButton}
+                />
+
+                {/* Online ise — durum göstergesi */}
+                {isOnline && (
+                  <View style={styles.onlineIndicator}>
+                    <View style={styles.pulsingDot} />
+                    <Text style={styles.onlineText}>{t.online}</Text>
+                    <Text style={styles.requestCount}>
+                      {pendingRides.length} {t.pendingRequests.toLowerCase()}
+                    </Text>
+                  </View>
+                )}
+
+                {/* Bekleyen talepler */}
+                {isOnline && pendingRides.length > 0 && (
+                  <FlatList
+                    data={pendingRides}
+                    keyExtractor={(item) => item.id.toString()}
+                    renderItem={({ item }) => (
+                      <RideRequestCard
+                        ride={item}
+                        language={language}
+                        isDriver
+                        onAccept={handleAcceptRide}
+                        onReject={handleRejectRide}
+                        onComplete={handleCompleteRide}
+                        onPickup={handlePickupPassenger}
+                        onNavigatePickup={handleNavigatePickup}
+                        onNavigateDropoff={handleNavigateDropoff}
+                      />
+                    )}
+                    style={styles.rideList}
+                    showsVerticalScrollIndicator={false}
+                  />
+                )}
+
+                {isOnline && pendingRides.length === 0 && (
+                  <View style={styles.noRequests}>
+                    <Text style={styles.noRequestsEmoji}>🕐</Text>
+                    <Text style={styles.noRequestsText}>{t.noRequests}</Text>
+                  </View>
+                )}
+              </View>
+            ) : (
+              <View style={styles.riderPanel}>
+                {!destination && (
+                  <View style={styles.hintContainer}>
+                    <Text style={styles.hintEmoji}>📍</Text>
+                    <Text style={styles.hintText}>{t.tapToSetDestination}</Text>
+                    {/* Çankaya Üniversitesi Hızlı Buton */}
+                    <TouchableOpacity
+                      style={styles.cankayaButton}
+                      onPress={handleGoToCankaya}
+                      disabled={loadingAction}
+                      activeOpacity={0.85}
+                    >
+                      <View style={styles.cankayaButtonContent}>
+                        <Text style={styles.cankayaButtonIcon}>🎓</Text>
+                        <View style={styles.cankayaButtonTextContainer}>
+                          <Text style={styles.cankayaButtonTitle}>Çankaya'ya Gitmek İstiyorum</Text>
+                          <Text style={styles.cankayaButtonSubtitle}>Çankaya Üniversitesi • Otomatik Hedef</Text>
+                        </View>
+                        <Text style={styles.cankayaButtonArrow}>→</Text>
+                      </View>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {destination && (
+                  <View>
+                    <View style={styles.destinationInfo}>
+                      <View style={[styles.dot, { backgroundColor: Colors.danger }]} />
+                      <View>
+                        <Text style={styles.destinationLabel}>{t.destination}</Text>
+                        <Text style={styles.destinationCoord}>
+                          {destination.latitude.toFixed(4)}, {destination.longitude.toFixed(4)}
+                        </Text>
+                      </View>
+                    </View>
+                    <Button
+                      title={t.requestRide}
+                      variant="primary"
+                      size="lg"
+                      onPress={handleRequestRide}
+                      loading={loadingAction}
+                      style={styles.fullButton}
+                    />
+                  </View>
+                )}
+              </View>
+            )}
+
+            {/* Geçmiş sürüşleri göster butonu */}
+            <TouchableOpacity
+              style={styles.historyToggle}
+              onPress={() => setShowRides(!showRides)}
+            >
+              <Text style={styles.historyToggleText}>
+                {showRides ? '▼' : '▲'} {t.myRides} ({myRides.length})
+              </Text>
+            </TouchableOpacity>
+
+            {showRides && myRides.length > 0 && (
               <FlatList
-                data={pendingRides}
+                data={myRides.filter((r) => r.status !== 'pending' || !isDriver)}
                 keyExtractor={(item) => item.id.toString()}
                 renderItem={({ item }) => (
                   <RideRequestCard
                     ride={item}
                     language={language}
-                    isDriver
-                    onAccept={handleAcceptRide}
-                    onReject={handleRejectRide}
+                    isDriver={isDriver}
                     onComplete={handleCompleteRide}
+                    onPickup={handlePickupPassenger}
                     onNavigatePickup={handleNavigatePickup}
                     onNavigateDropoff={handleNavigateDropoff}
                   />
                 )}
-                style={styles.rideList}
+                style={styles.historyList}
                 showsVerticalScrollIndicator={false}
               />
             )}
-
-            {isOnline && pendingRides.length === 0 && (
-              <View style={styles.noRequests}>
-                <Text style={styles.noRequestsEmoji}>🕐</Text>
-                <Text style={styles.noRequestsText}>{t.noRequests}</Text>
-              </View>
-            )}
-          </View>
-        )}
-
-        {/* Yolcu — Hedef seçimi ve talep */}
-        {!isDriver && (
-          <View style={styles.riderPanel}>
-            {!activeRide && !destination && (
-              <View style={styles.hintContainer}>
-                <Text style={styles.hintEmoji}>📍</Text>
-                <Text style={styles.hintText}>{t.tapToSetDestination}</Text>
-                {/* Çankaya Üniversitesi Hızlı Buton */}
-                <TouchableOpacity
-                  style={styles.cankayaButton}
-                  onPress={handleGoToCankaya}
-                  disabled={loadingAction}
-                  activeOpacity={0.85}
-                >
-                  <View style={styles.cankayaButtonContent}>
-                    <Text style={styles.cankayaButtonIcon}>🎓</Text>
-                    <View style={styles.cankayaButtonTextContainer}>
-                      <Text style={styles.cankayaButtonTitle}>Çankaya'ya Gitmek İstiyorum</Text>
-                      <Text style={styles.cankayaButtonSubtitle}>Çankaya Üniversitesi • Otomatik Hedef</Text>
-                    </View>
-                    <Text style={styles.cankayaButtonArrow}>→</Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {!activeRide && destination && (
-              <View>
-                <View style={styles.destinationInfo}>
-                  <View style={[styles.dot, { backgroundColor: Colors.danger }]} />
-                  <View>
-                    <Text style={styles.destinationLabel}>{t.destination}</Text>
-                    <Text style={styles.destinationCoord}>
-                      {destination.latitude.toFixed(4)}, {destination.longitude.toFixed(4)}
-                    </Text>
-                  </View>
-                </View>
-                <Button
-                  title={t.requestRide}
-                  variant="primary"
-                  size="lg"
-                  onPress={handleRequestRide}
-                  loading={loadingAction}
-                  style={styles.fullButton}
-                />
-              </View>
-            )}
-
-            {activeRide && (
-              <RideRequestCard
-                ride={activeRide}
-                language={language}
-                isDriver={false}
-                onCancel={handleCancelRide}
-              />
-            )}
-          </View>
-        )}
-
-        {/* Geçmiş sürüşleri göster butonu */}
-        <TouchableOpacity
-          style={styles.historyToggle}
-          onPress={() => setShowRides(!showRides)}
-        >
-          <Text style={styles.historyToggleText}>
-            {showRides ? '▼' : '▲'} {t.myRides} ({myRides.length})
-          </Text>
-        </TouchableOpacity>
-
-        {showRides && myRides.length > 0 && (
-          <FlatList
-            data={myRides.filter((r) => r.status !== 'pending' || !isDriver)}
-            keyExtractor={(item) => item.id.toString()}
-            renderItem={({ item }) => (
-              <RideRequestCard
-                ride={item}
-                language={language}
-                isDriver={isDriver}
-                onComplete={handleCompleteRide}
-              />
-            )}
-            style={styles.historyList}
-            showsVerticalScrollIndicator={false}
-          />
+          </>
         )}
       </View>
     </View>
@@ -538,6 +566,11 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? Spacing.xl : Spacing.lg,
     maxHeight: '60%',
     ...Shadows.lg,
+  },
+
+  // Aktif sürüş paneli
+  activeRidePanel: {
+    paddingBottom: Spacing.sm,
   },
 
   // Sürücü paneli
@@ -678,5 +711,23 @@ const styles = StyleSheet.create({
   },
   historyList: {
     maxHeight: 150,
+  },
+  pickedUpBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.success + '20', // transparent success
+    padding: Spacing.md,
+    borderRadius: BorderRadius.lg,
+    marginBottom: Spacing.md,
+    gap: Spacing.sm,
+  },
+  pickedUpBannerEmoji: {
+    fontSize: 24,
+  },
+  pickedUpBannerText: {
+    flex: 1,
+    fontSize: FontSize.sm,
+    color: Colors.success,
+    fontWeight: '600',
   },
 });

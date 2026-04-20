@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authAPI, userAPI } from '../services/api';
+import { authAPI, userAPI, getToken } from '../services/api';
+import wsService from '../services/wsService';
 import { Language } from '../constants/i18n';
 
 interface UserProfile {
@@ -60,6 +61,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const profile = await userAPI.getProfile();
         setUser(profile);
         setIsAuthenticated(true);
+        // Uygulama açılışında token varsa WS'e bağlan
+        const token = await getToken();
+        if (token) wsService.connect(token);
       }
     } catch {
       setIsAuthenticated(false);
@@ -74,6 +78,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const profile = await userAPI.getProfile();
     setUser(profile);
     setIsAuthenticated(true);
+    // WS bağlantısını başlat
+    const token = await getToken();
+    if (token) wsService.connect(token);
   };
 
   const register = async (name: string, password: string) => {
@@ -81,10 +88,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const profile = await userAPI.getProfile();
     setUser(profile);
     setIsAuthenticated(true);
+    // WS bağlantısını başlat
+    const token = await getToken();
+    if (token) wsService.connect(token);
   };
 
   const logout = async () => {
     await authAPI.logout();
+    wsService.disconnect(); // WS bağlantısını kapat
     setUser(null);
     setIsAuthenticated(false);
   };

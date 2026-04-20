@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base
-from routers import auth_router, user_router, ride_router
+from routers import auth_router, user_router, ride_router, ws_router
 
 # Veritabanı tablolarını oluştur
 Base.metadata.create_all(bind=engine)
@@ -26,6 +26,7 @@ app.add_middleware(
 app.include_router(auth_router.router)
 app.include_router(user_router.router)
 app.include_router(ride_router.router)
+app.include_router(ws_router.router)  # WebSocket endpoint
 
 
 @app.get("/", tags=["Genel"])

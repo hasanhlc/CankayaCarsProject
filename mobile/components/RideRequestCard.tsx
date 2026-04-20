@@ -21,6 +21,8 @@ interface RideRequestCardProps {
   onReject?: (id: number) => void;
   onCancel?: (id: number) => void;
   onComplete?: (id: number) => void;
+  onPickup?: (id: number) => void;
+  onConfirmPickup?: (id: number) => void;
   onNavigatePickup?: (lat: number, lng: number) => void;
   onNavigateDropoff?: (lat: number, lng: number) => void;
 }
@@ -33,6 +35,8 @@ export default function RideRequestCard({
   onReject,
   onCancel,
   onComplete,
+  onPickup,
+  onConfirmPickup,
   onNavigatePickup,
   onNavigateDropoff,
 }: RideRequestCardProps) {
@@ -56,7 +60,9 @@ export default function RideRequestCard({
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'pending': return Colors.primary;
-      case 'accepted': return Colors.success;
+      case 'accepted': return Colors.primary;
+      case 'picked_up': return Colors.success;
+      case 'in_progress': return Colors.success;
       case 'rejected': return Colors.danger;
       case 'completed': return Colors.darkGray;
       case 'cancelled': return Colors.gray;
@@ -68,6 +74,8 @@ export default function RideRequestCard({
     switch (status) {
       case 'pending': return t.statusPending;
       case 'accepted': return t.statusAccepted;
+      case 'picked_up': return t.statusPickedUp || 'Yolcu Alındı';
+      case 'in_progress': return t.statusInProgress || 'Yolculuk Başladı';
       case 'rejected': return t.statusRejected;
       case 'completed': return t.statusCompleted;
       case 'cancelled': return t.statusCancelled;
@@ -124,83 +132,107 @@ export default function RideRequestCard({
       </View>
 
       {/* Aksiyonlar */}
-      {ride.status === 'pending' && isDriver && (
-        <View style={styles.actions}>
-          <Button
-            title={t.reject}
-            variant="outline"
-            size="sm"
-            onPress={() => onReject?.(ride.id)}
-            style={{ flex: 1 }}
-          />
-          <Button
-            title={t.accept}
-            variant="success"
-            size="sm"
-            onPress={() => onAccept?.(ride.id)}
-            style={{ flex: 1 }}
-          />
-        </View>
+      {isDriver && (
+        <>
+          {ride.status === 'pending' && (
+            <View style={styles.actions}>
+              <Button
+                title={t.reject}
+                variant="outline"
+                size="sm"
+                onPress={() => onReject?.(ride.id)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title={t.accept}
+                variant="success"
+                size="sm"
+                onPress={() => onAccept?.(ride.id)}
+                style={{ flex: 1 }}
+              />
+            </View>
+          )}
+
+          {ride.status === 'accepted' && (
+            <View style={styles.driverAcceptedActions}>
+              <Button
+                title={t.navigateToPickup}
+                variant="outline"
+                size="sm"
+                onPress={() => {
+                  openMapsNavigation(ride.pickup_lat, ride.pickup_lng, 'Yolcu');
+                  onNavigatePickup?.(ride.pickup_lat, ride.pickup_lng);
+                }}
+                style={{ marginBottom: Spacing.sm }}
+              />
+              <Button
+                title={t.pickupPassenger || 'Yolcuyu Aldım'}
+                variant="primary"
+                size="sm"
+                onPress={() => onPickup?.(ride.id)}
+                style={{ width: '100%' }}
+              />
+            </View>
+          )}
+
+          {ride.status === 'picked_up' && (
+            <View style={styles.driverAcceptedActions}>
+              <Text style={{ textAlign: 'center', marginVertical: Spacing.sm, color: Colors.gray, fontSize: FontSize.sm }}>
+                Yolcunun araca bindiğini onaylaması bekleniyor...
+              </Text>
+            </View>
+          )}
+
+          {ride.status === 'in_progress' && (
+            <View style={styles.driverAcceptedActions}>
+              <Button
+                title={t.navigateToDropoff}
+                variant="outline"
+                size="sm"
+                onPress={() => {
+                  openMapsNavigation(ride.dropoff_lat, ride.dropoff_lng, 'Hedef');
+                  onNavigateDropoff?.(ride.dropoff_lat, ride.dropoff_lng);
+                }}
+                style={{ marginBottom: Spacing.sm }}
+              />
+              <Button
+                title={t.complete}
+                variant="success"
+                size="sm"
+                onPress={() => onComplete?.(ride.id)}
+                style={{ width: '100%' }}
+              />
+            </View>
+          )}
+        </>
       )}
 
-      {ride.status === 'pending' && !isDriver && (
-        <View style={styles.actions}>
-          <Button
-            title={t.cancelRide}
-            variant="danger"
-            size="sm"
-            onPress={() => onCancel?.(ride.id)}
-            style={{ flex: 1 }}
-          />
-        </View>
-      )}
+      {!isDriver && (
+        <>
+          {(ride.status === 'pending' || ride.status === 'accepted') && (
+            <View style={styles.actions}>
+              <Button
+                title={t.cancelRide}
+                variant="danger"
+                size="sm"
+                onPress={() => onCancel?.(ride.id)}
+                style={{ flex: 1 }}
+              />
+            </View>
+          )}
 
-      {ride.status === 'accepted' && isDriver && (
-        <View style={styles.driverAcceptedActions}>
-          {/* Navigasyon butonları */}
-          <View style={styles.navButtons}>
-            <Button
-              title={t.navigateToPickup}
-              variant="outline"
-              size="sm"
-              onPress={() => {
-                openMapsNavigation(ride.pickup_lat, ride.pickup_lng, 'Yolcu');
-                onNavigatePickup?.(ride.pickup_lat, ride.pickup_lng);
-              }}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title={t.navigateToDropoff}
-              variant="primary"
-              size="sm"
-              onPress={() => {
-                openMapsNavigation(ride.dropoff_lat, ride.dropoff_lng, 'Hedef');
-                onNavigateDropoff?.(ride.dropoff_lat, ride.dropoff_lng);
-              }}
-              style={{ flex: 1 }}
-            />
-          </View>
-          {/* Tamamla butonu */}
-          <Button
-            title={t.complete}
-            variant="success"
-            size="sm"
-            onPress={() => onComplete?.(ride.id)}
-            style={{ width: '100%' }}
-          />
-        </View>
-      )}
-
-      {ride.status === 'accepted' && !isDriver && (
-        <View style={styles.actions}>
-          <Button
-            title={t.cancelRide}
-            variant="danger"
-            size="sm"
-            onPress={() => onCancel?.(ride.id)}
-            style={{ flex: 1 }}
-          />
-        </View>
+          {ride.status === 'picked_up' && (
+            <View style={styles.actions}>
+              <Button
+                title={t.confirmPickup || 'Yolculuğu Başlat'}
+                variant="success"
+                size="sm"
+                onPress={() => onConfirmPickup?.(ride.id)}
+                style={{ width: '100%' }}
+              />
+            </View>
+          )}
+        </>
       )}
     </View>
   );
