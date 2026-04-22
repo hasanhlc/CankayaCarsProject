@@ -7,13 +7,13 @@ import Button from './Button';
 interface RideRequestCardProps {
   ride: {
     id: number;
-    user_name?: string;
+    user_name?: string | null;
     pickup_lat: number;
     pickup_lng: number;
     dropoff_lat: number;
     dropoff_lng: number;
     status: string;
-    created_at?: string;
+    created_at?: string | null;
   };
   language: Language;
   isDriver?: boolean;
