@@ -19,6 +19,7 @@ import { translations } from '../../constants/i18n';
 import { Colors, FontSize, Spacing, BorderRadius, Shadows } from '../../constants/theme';
 import Button from '../../components/Button';
 import RideRequestCard from '../../components/RideRequestCard';
+import { getRoute, RouteCoordinates } from '../../services/osrmService';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -42,6 +43,7 @@ export default function HomeScreen() {
     sendCompleteRide,
     sendPickupPassenger,
     sendConfirmPickup,
+    driverLocation,
   } = useWS();
   const router = useRouter();
   const t = translations[language];
@@ -53,6 +55,7 @@ export default function HomeScreen() {
   const [isOnline, setIsOnline] = useState(user?.is_driver_online || false);
   const [loadingAction, setLoadingAction] = useState(false);
   const [showRides, setShowRides] = useState(false);
+  const [routeCoords, setRouteCoords] = useState<RouteCoordinates[]>([]);
 
   const isDriver = user?.role === 'driver';
 
@@ -78,6 +81,76 @@ export default function HomeScreen() {
       }
     })();
   }, [isDriver, sendLocationUpdate]);
+
+
+  // OSRM Rotası Çekme (Aktif sürüş veya varış noktası seçildiğinde)
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchRoute = async () => {
+      if (activeRide && location) {
+        let startCoords = location; // Default start is current location
+        let endCoords = { latitude: activeRide.dropoff_lat, longitude: activeRide.dropoff_lng };
+
+        if (isDriver) {
+          if (activeRide.status === 'accepted') {
+            // Sürücü yolcuyu almaya gidiyor
+            endCoords = { latitude: activeRide.pickup_lat, longitude: activeRide.pickup_lng };
+          } else {
+            // Sürücü yolcuyu aldı, varış noktasına gidiyor (status: picked_up, in_progress)
+            endCoords = { latitude: activeRide.dropoff_lat, longitude: activeRide.dropoff_lng };
+          }
+        } else {
+          // Yolcu ekranı
+          if (activeRide.status === 'accepted' || activeRide.status === 'pending') {
+            // Sürücü henüz gelmedi, rota sürücüden yolcuya çizilecek (eğer sürücü konumu biliniyorsa)
+            if (driverLocation) {
+              startCoords = driverLocation;
+              endCoords = { latitude: activeRide.pickup_lat, longitude: activeRide.pickup_lng };
+            } else {
+              // Sürücü konumu bilinmiyorsa pickup-dropoff çiz (geçici)
+              startCoords = { latitude: activeRide.pickup_lat, longitude: activeRide.pickup_lng };
+              endCoords = { latitude: activeRide.dropoff_lat, longitude: activeRide.dropoff_lng };
+            }
+          } else {
+            // Yolcu araca bindi (picked_up, in_progress), rota yolcunun konumu -> hedefe
+            startCoords = location;
+            endCoords = { latitude: activeRide.dropoff_lat, longitude: activeRide.dropoff_lng };
+          }
+        }
+
+        const coords = await getRoute(
+          startCoords.latitude,
+          startCoords.longitude,
+          endCoords.latitude,
+          endCoords.longitude
+        );
+        if (isMounted && coords) {
+          setRouteCoords(coords);
+        }
+      } else if (destination && location && !isDriver) {
+        // Sadece yolcu varış noktası seçtiğinde kendi konumu ile hedef arası rotayı çek
+        const coords = await getRoute(
+          location.latitude,
+          location.longitude,
+          destination.latitude,
+          destination.longitude
+        );
+        if (isMounted && coords) {
+          setRouteCoords(coords);
+        }
+      } else {
+        // Hiçbiri yoksa rotayı temizle
+        if (isMounted) setRouteCoords([]);
+      }
+    };
+
+    fetchRoute();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeRide, destination, location, isDriver, driverLocation]);
 
 
   // Harita tıklama — hedef belirle (sadece yolcu)
@@ -262,31 +335,64 @@ export default function HomeScreen() {
         ref={mapRef}
         style={styles.map}
         initialRegion={defaultRegion}
-        region={location ? { ...defaultRegion, latitude: location.latitude, longitude: location.longitude } : defaultRegion}
-        showsUserLocation
         showsMyLocationButton={false}
         onPress={handleMapPress}
       >
-        {/* Hedef marker */}
-        {destination && (
-          <Marker
-            coordinate={destination}
-            title={t.destination}
-            pinColor={Colors.danger}
-          />
+        {/* Kendi Konumumuz (Özel İkon) */}
+        {location && (
+          <Marker coordinate={location} anchor={{ x: 0.5, y: 0.5 }}>
+            <View style={styles.myLocationMarker}>
+              <Text style={styles.myLocationMarkerIcon}>
+                {isDriver ? '🚗' : '🧑‍💼'}
+              </Text>
+            </View>
+          </Marker>
         )}
 
-        {/* Aktif sürüş pickup/dropoff marker ve rota çizgisi */}
-        {activeRide && (
+        {/* Hedef marker ve yolcu için rota */}
+        {destination && !activeRide && (
           <>
             <Marker
-              coordinate={{
-                latitude: activeRide.pickup_lat,
-                longitude: activeRide.pickup_lng,
-              }}
-              title={t.pickup}
-              pinColor={Colors.success}
+              coordinate={destination}
+              title={t.destination}
+              pinColor={Colors.danger}
             />
+            {/* Konumdan hedefe ön izleme rotası */}
+            {routeCoords.length > 0 && (
+              <Polyline
+                coordinates={routeCoords}
+                strokeColor={Colors.primary}
+                strokeWidth={4}
+              />
+            )}
+          </>
+        )}
+
+        {/* Aktif sürüş marker'ları ve rota çizgisi */}
+        {activeRide && (
+          <>
+            {/* Yolcu ekranı: Sürücü henüz gelmediyse sürücünün güncel konumunu göster */}
+            {!isDriver && driverLocation && (activeRide.status === 'accepted' || activeRide.status === 'pending') && (
+              <Marker coordinate={driverLocation} anchor={{ x: 0.5, y: 0.5 }}>
+                <View style={styles.myLocationMarker}>
+                  <Text style={styles.myLocationMarkerIcon}>🚗</Text>
+                </View>
+              </Marker>
+            )}
+
+            {/* Sürücü yolcuyu almaya gidiyorken yolcunun alınış noktası markerı */}
+            {(activeRide.status === 'accepted' || activeRide.status === 'pending') && (
+              <Marker
+                coordinate={{
+                  latitude: activeRide.pickup_lat,
+                  longitude: activeRide.pickup_lng,
+                }}
+                title={t.pickup}
+                pinColor={Colors.success}
+              />
+            )}
+
+            {/* Varış noktası markerı (her zaman gösterilebilir ama status'e göre önemi değişir) */}
             <Marker
               coordinate={{
                 latitude: activeRide.dropoff_lat,
@@ -295,19 +401,33 @@ export default function HomeScreen() {
               title={t.dropoff}
               pinColor={Colors.danger}
             />
-            {/* Pickup → Dropoff rota çizgisi */}
+
+            {/* Rota çizgisi */}
             <Polyline
-              coordinates={[
-                { latitude: activeRide.pickup_lat, longitude: activeRide.pickup_lng },
-                { latitude: activeRide.dropoff_lat, longitude: activeRide.dropoff_lng },
-              ]}
+              coordinates={routeCoords}
               strokeColor={Colors.primary}
               strokeWidth={4}
-              lineDashPattern={[8, 4]}
             />
           </>
         )}
       </MapView>
+
+      {/* Kendi Konumuma Odaklan Butonu */}
+      <TouchableOpacity 
+        style={styles.myLocationButton}
+        onPress={() => {
+          if (location && mapRef.current) {
+            mapRef.current.animateToRegion({
+              latitude: location.latitude,
+              longitude: location.longitude,
+              latitudeDelta: 0.01,
+              longitudeDelta: 0.01,
+            }, 600);
+          }
+        }}
+      >
+        <Text style={styles.myLocationButtonText}>🎯</Text>
+      </TouchableOpacity>
 
       {/* Üst bar */}
       <SafeAreaView style={styles.topBar}>
@@ -503,6 +623,37 @@ const styles = StyleSheet.create({
   },
   map: {
     flex: 1,
+  },
+
+  // Kendi Konumum İkonu
+  myLocationMarker: {
+    backgroundColor: Colors.white,
+    padding: 6,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: Colors.primary,
+    ...Shadows.md,
+  },
+  myLocationMarkerIcon: {
+    fontSize: 20,
+  },
+  
+  // Konumuma Git Butonu
+  myLocationButton: {
+    position: 'absolute',
+    right: Spacing.md,
+    top: Platform.OS === 'ios' ? 120 : 100, // Üst barın altında
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: Colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.md,
+    zIndex: 10,
+  },
+  myLocationButtonText: {
+    fontSize: 24,
   },
 
   // Üst bar

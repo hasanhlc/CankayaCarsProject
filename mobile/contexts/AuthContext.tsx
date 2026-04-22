@@ -19,7 +19,7 @@ interface AuthContextType {
   user: UserProfile | null;
   language: Language;
   login: (name: string, password: string) => Promise<void>;
-  register: (name: string, password: string) => Promise<void>;
+  register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setLanguage: (lang: Language) => Promise<void>;
@@ -83,8 +83,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (token) wsService.connect(token);
   };
 
-  const register = async (name: string, password: string) => {
-    await authAPI.register(name, password);
+  const register = async (name: string, email: string, password: string) => {
+    await authAPI.register(name, email, password);
     const profile = await userAPI.getProfile();
     setUser(profile);
     setIsAuthenticated(true);

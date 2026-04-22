@@ -17,6 +17,7 @@ import Input from '../../components/Input';
 
 export default function RegisterScreen() {
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -25,8 +26,13 @@ export default function RegisterScreen() {
   const t = translations[language];
 
   const handleRegister = async () => {
-    if (!name.trim() || !password.trim()) {
+    if (!name.trim() || !email.trim() || !password.trim()) {
       setError(t.registerError);
+      return;
+    }
+    const emailPattern = /^c\d{7}@student\.cankaya\.edu\.tr$/;
+    if (!emailPattern.test(email.trim().toLowerCase())) {
+      setError('Geçersiz e-posta. Sadece c1234567@student.cankaya.edu.tr formatı kabul edilir.');
       return;
     }
     if (password.length < 4) {
@@ -36,7 +42,7 @@ export default function RegisterScreen() {
     setLoading(true);
     setError('');
     try {
-      await register(name.trim(), password);
+      await register(name.trim(), email.trim().toLowerCase(), password);
     } catch (err: any) {
       setError(err.message || t.registerError);
     } finally {
@@ -72,6 +78,15 @@ export default function RegisterScreen() {
               onChangeText={setName}
               autoCapitalize="none"
               autoCorrect={false}
+            />
+            <Input
+              label="Cankaya Email"
+              placeholder="c1234567@student.cankaya.edu.tr"
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
             />
             <Input
               label={t.password}

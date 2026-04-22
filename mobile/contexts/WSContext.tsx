@@ -47,6 +47,7 @@ interface WSContextType {
   pendingRides: Ride[];
   myRides: Ride[];
   activeRide: Ride | null;
+  driverLocation: { latitude: number; longitude: number } | null;
 
   sendLocationUpdate: (latitude: number, longitude: number) => void;
   sendToggleOnline: (is_online: boolean) => void;
@@ -76,6 +77,7 @@ export function WSProvider({ children }: { children: ReactNode }) {
   const [pendingRides, setPendingRides] = useState<Ride[]>([]);
   const [myRides, setMyRides] = useState<Ride[]>([]);
   const [activeRide, setActiveRide] = useState<Ride | null>(null);
+  const [driverLocation, setDriverLocation] = useState<{ latitude: number; longitude: number } | null>(null);
 
   // Sürüş state güncelleme yardımcıları
   const upsertMyRide = useCallback((ride: Ride) => {
@@ -131,6 +133,7 @@ export function WSProvider({ children }: { children: ReactNode }) {
       const ride: Ride = data.ride;
       upsertMyRide(ride);
       setActiveRide((prev) => (prev?.id === ride.id ? null : prev));
+      setDriverLocation(null);
     });
 
     // ── Yolcu: sürüş iptal onayı ──────────────────────────────────────────────
@@ -138,6 +141,7 @@ export function WSProvider({ children }: { children: ReactNode }) {
       const ride: Ride = data.ride;
       upsertMyRide(ride);
       setActiveRide((prev) => (prev?.id === ride.id ? null : prev));
+      setDriverLocation(null);
     });
 
     // ── Sürücü: yolcu alındı onayı ──────────────────────────────
@@ -212,6 +216,7 @@ export function WSProvider({ children }: { children: ReactNode }) {
         setPendingRides((prev) => prev.filter((r) => r.id !== ride.id));
         upsertMyRide(ride);
         setActiveRide((prev) => (prev?.id === ride.id ? null : prev));
+        setDriverLocation(null);
       } else if (data.ride_id) {
         setPendingRides((prev) => prev.filter((r) => r.id !== data.ride_id));
       }
@@ -235,6 +240,11 @@ export function WSProvider({ children }: { children: ReactNode }) {
       }
     });
 
+    // ── Yolcu: sürücü konumunu canlı izleme ──────────────────────────────────
+    const offDriverLocation = wsService.on('driver_location_update', (data) => {
+      setDriverLocation({ latitude: data.latitude, longitude: data.longitude });
+    });
+
     return () => {
       offPickedUpAck();
       offPassengerPickedUp();
@@ -255,6 +265,7 @@ export function WSProvider({ children }: { children: ReactNode }) {
       offRideCancelled();
       offMyRides();
       offOnlineStatus();
+      offDriverLocation();
     };
   }, [upsertMyRide]);
 
@@ -318,6 +329,7 @@ export function WSProvider({ children }: { children: ReactNode }) {
         pendingRides,
         myRides,
         activeRide,
+        driverLocation,
         sendLocationUpdate,
         sendToggleOnline,
         sendRideRequest,

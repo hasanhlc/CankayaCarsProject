@@ -99,7 +99,27 @@ async def handle_location_update(
     user.latitude = lat
     user.longitude = lng
     db.commit()
-    # Bildirim gönderilmez — client kendi gönderdiğini bilir
+
+    # Eğer sürücü aktif bir sürüşteyse, yolcuya konumunu gönder
+    if user.role == "driver":
+        active_ride = db.query(RideRequest).filter(
+            RideRequest.driver_id == user.id,
+            RideRequest.status.in_([
+                RideStatusEnum.accepted.value,
+                RideStatusEnum.picked_up.value,
+                RideStatusEnum.in_progress.value
+            ])
+        ).first()
+
+        if active_ride:
+            await manager.send_to(
+                active_ride.user_id,
+                {
+                    "type": "driver_location_update",
+                    "latitude": lat,
+                    "longitude": lng,
+                }
+            )
 
 
 async def handle_toggle_online(

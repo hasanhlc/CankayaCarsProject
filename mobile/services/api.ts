@@ -54,10 +54,10 @@ async function request(
 // ── Auth API ────────────────────────────────────────
 
 export const authAPI = {
-  register: async (name: string, password: string) => {
+  register: async (name: string, email: string, password: string) => {
     const data = await request('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, password }),
+      body: JSON.stringify({ name, email, password }),
     });
     await setToken(data.access_token);
     return data;
